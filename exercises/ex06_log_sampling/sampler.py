@@ -61,18 +61,33 @@ def generate_traces(n: int = 5_000, seed: int = 7) -> list[dict]:
 def must_keep_trace(trace: dict) -> bool:
     """True nếu trace có log ERROR/WARN, hoặc latency_s > SLOW_SECONDS, hoặc cost_usd > EXPENSIVE_USD."""
     # TODO 1
+    has_problem = any(log["level"] in ("ERROR", "WARN") for log in trace["logs"])
+    return (
+        has_problem
+        or trace["latency_s"] > SLOW_SECONDS
+        or trace["cost_usd"] > EXPENSIVE_USD
+    )
     raise NotImplementedError("TODO 1: must_keep_trace")
 
 
 def keep_log(trace: dict, log: dict) -> bool:
     """Trace phải giữ -> giữ mọi log. Ngược lại giữ log khi bucket(trace_id) < KEEP_RATE[level]."""
     # TODO 2
+    if must_keep_trace(trace):
+        return True
+    return bucket(trace["trace_id"]) < KEEP_RATE[log["level"]]
     raise NotImplementedError("TODO 2: keep_log")
 
 
 def apply_policy(traces: list[dict]) -> list[tuple[str, str]]:
     """Trả về danh sách (trace_id, level) của mọi log được giữ, theo thứ tự xuất hiện."""
     # TODO 3
+    return [
+        (trace["trace_id"], log["level"])
+        for trace in traces
+        for log in trace["logs"]
+        if keep_log(trace, log)
+    ]
     raise NotImplementedError("TODO 3: apply_policy")
 
 
@@ -83,6 +98,10 @@ def log_cost(n_events: int, avg_event_kb: float, ingest_per_gb: float = 0.10, in
     (ingest $0.10/GB, index $1.70 / 1M events, retention 15 ngày).
     """
     # TODO 4
+    gb = n_events * avg_event_kb / 1_000_000
+    ingest = gb * ingest_per_gb
+    index = n_events / 1_000_000 * index_per_million
+    return ingest + index
     raise NotImplementedError("TODO 4: log_cost")
 
 
@@ -90,6 +109,17 @@ def summarize(traces: list[dict]) -> dict:
     """Trả về dict: total_logs, kept_logs, reduction (total/kept, kept=0 -> inf),
     error_logs_total, error_logs_kept."""
     # TODO 5
+    kept = apply_policy(traces)
+    total_logs = sum(len(t["logs"]) for t in traces)
+    error_total = sum(1 for t in traces for log in t["logs"] if log["level"] == "ERROR")
+    error_kept = sum(1 for _, level in kept if level == "ERROR")
+    return {
+        "total_logs": total_logs,
+        "kept_logs": len(kept),
+        "reduction": total_logs / len(kept) if kept else float("inf"),
+        "error_logs_total": error_total,
+        "error_logs_kept": error_kept,
+    }
     raise NotImplementedError("TODO 5: summarize")
 
 

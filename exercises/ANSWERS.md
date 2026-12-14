@@ -1,7 +1,7 @@
 # Bài làm Ngày 27 · FinOps
 
-Họ tên:
-Mã sinh viên:
+Họ tên: Đào Vũ Minh Khánh
+Mã sinh viên: 2A202603878
 
 > Trả lời ngắn gọn, dẫn số liệu bạn chạy được. Câu hỏi đầy đủ nằm trong README của từng bài.
 
@@ -53,21 +53,51 @@ Vậy chỉ cần escalation hơn khoảng $0.085 là Haiku sẽ thua Sonnet v�
 
 ## Bài 5 · Semantic-cache trap
 
-1. 
-2. 
-3. 
-4. (tuỳ chọn)
+1. Ở ngưỡng 0.85, false-hit rate là 88%: có 8 hit nhưng 7 hit trả sai đáp án, chỉ 1 hit đúng ("giao hàng chủ nhật"). Hậu quả cho khách hàng:
+- Nhận trạng thái của đơn hàng khác, hoặc nhận nhầm thông tin hoàn tiền.
+- Được báo mã SALE20 còn dùng được trong khi thực tế không dùng được.
+- Nghiêm trọng nhất là khi agent hỏi theo số điện thoại mà nhận về đơn hàng của một số điện thoại khác, tức là lộ dữ liệu cá nhân của người khác.
+-> Sai theo kiểu này còn tệ hơn không trả lời, vì câu trả lời trông rất tự tin.
+2. Tăng lên 0.95 thì false hit về 0, nhưng hit đúng cũng về 0 (0 hit), nên cache trở nên vô dụng. Nguyên nhân gốc là điểm của hai nhóm chồng lên nhau: near-miss nằm trong khoảng 0.83–0.93, paraphrase nằm trong khoảng 0.51–0.92. Near-miss chỉ khác 1–2 ký tự nên luôn có điểm rất cao. Vì vậy không có ngưỡng nào tách được hai nhóm. Bài toán cần thêm một tín hiệu khác ngoài similarity, ví dụ entity guard.
+3. Entity guard chỉ bắt được khác biệt nằm ở các từ có chữ số. Nó bỏ sót:
+- Phủ định: "có" và "không", "được" và "không được".
+- Ngày tháng hoặc số viết bằng chữ: "thứ hai" và "thứ ba", "hôm qua" và "hôm nay", "hai món" và "ba món".
+- Tên sản phẩm, màu sắc, địa điểm không có số: "áo đỏ" và "áo xanh", "Hà Nội" và "HCM".
+- Câu hỏi phụ thuộc người hỏi mà không có entity, như "Đơn của tôi đang ở đâu?". Hai khách khác nhau hỏi câu giống hệt nhau vẫn cần hai đáp án khác nhau.
+Cách khắc phục: scope cache theo user hoặc tenant, không cache câu hỏi có dữ liệu cá nhân hoặc dữ liệu động, và chỉ cache các câu FAQ tĩnh.
+4. Đã đo với gemini-embedding-001. Embedding thật đẩy paraphrase lên 0.930–0.996 (trigram: 0.509–0.924), nên ở ngưỡng 0.85 hit đúng tăng từ 1 lên 8/8 và false-hit rate giảm từ 88% xuống 50%. Nhưng near-miss cũng tăng lên 0.860–0.950, và ở 0.85 cả 8/8 near-miss đều thành false hit (trigram: 7). Tỉ lệ giảm chỉ vì có thêm hit đúng; số khách nhận sai đáp án không giảm. Vì vậy bẫy nặng thêm theo nghĩa nguy hiểm hơn: hit rate trông đẹp (100% ở 0.85) khiến đội dễ tin cache, trong khi mọi câu hỏi chỉ khác mã đơn/số điện thoại đều bị trả nhầm.
+Hai nhóm vẫn chồng nhau ở dải 0.930–0.950: near-miss "Hủy đơn #55501/#55510" đạt 0.950, cao hơn paraphrase "đổi trả hàng lỗi" (0.930). Ngưỡng 0.95 cho 0 false hit nhưng mất 3/8 paraphrase và nằm sát lưỡi dao (cặp "Hủy đơn" chỉ hụt ngưỡng ở chữ số thập phân thứ tư), nên không phải ngưỡng ổn định khi gặp dữ liệu thật.
+Lời giải bền vững là kết hợp: embedding thật + entity guard ở ngưỡng 0.85–0.90 cho 8/8 paraphrase hit và 0 false hit. Embedding giúp nhận ra cùng ý, còn guard chặn khác biệt về mã số mà embedding không phân biệt được.
 
 ## Bài 6 · Log sampling
 
-1. 
-2. 
-3. 
-4. 
+1. Volume giảm 5.9 lần (từ 50,000 xuống 8,538). Con số này thấp hơn mức 10–100 lần trong slide vì hai lý do:
+- Khoảng 11% trace rơi vào nhóm phải giữ 100%: WARN 5%, chậm 3%, ERROR 2%, đắt 1%. Riêng nhóm này đã chiếm 2/3 số log giữ lại.
+- Ngay cả với trace bình thường, policy 10% INFO / 1% DEBUG trên cơ cấu 6 INFO + 4 DEBUG chỉ giữ khoảng 6.4% log, tức giảm tối đa khoảng 15.6 lần.
+
+Dữ liệu giả lập ở đây có tỉ lệ lỗi/chậm khá cao, cộng thêm mỗi trace chỉ có 10 log. Hệ thống thật thường có tỉ lệ lỗi thấp hơn nhiều và nhiều log DEBUG hơn, nên mới đạt được 10–100 lần.
+2. Lí do dùng chung bucket(trace_id) là vì nếu tung đồng xu riêng cho từng log, mỗi trace chỉ còn lại vài bước rời rạc. Ta sẽ thấy bước 3 nhưng mất bước 2 và 4, nên không thể dựng lại agent loop: đã gọi tool gì, lặp lại bao nhiêu lần, chậm ở đâu. Dùng chung bucket thì một trace hoặc được giữ trọn (theo từng level), hoặc bị bỏ trọn. Cách này còn có tính tất định (deterministic): nhiều service khác nhau cùng ra một quyết định cho cùng một trace mà không cần trao đổi với nhau, và chạy lại thì kết quả vẫn giống hệt.
+3. Head sampling bỏ sót gì: head sampling quyết định giữ hay bỏ ngay ở đầu request, khi chưa biết request đó sẽ chậm hơn 10 giây hay tốn hơn $1. Với tỉ lệ 10%, nó bỏ khoảng 90% trace chậm và trace đắt, trong khi đây chính là những trace đáng debug nhất: outlier cost, vòng lặp agent chạy mất kiểm soát, timeout. Tail sampling chờ trace kết thúc rồi mới quyết định, nên bắt được cả hai nhóm này. Đổi lại, tail sampling phải buffer toàn bộ trace trong lúc chờ.
+4. Để thấy pattern của request bình thường mà không vỡ ngân sách:
+- Giữ một tỉ lệ nhỏ trace bình thường trọn vẹn, gồm cả DEBUG. Thực ra policy hiện tại đã làm vậy với bucket < 1%. Có thể tăng lên 2–5% nhưng chỉ cho route hoặc feature cần debug.
+- Hoặc tạm thời nâng tỉ lệ cho một tenant hoặc feature trong cửa sổ debug có thời hạn.
+- Thay log chi tiết bằng metrics/aggregates (số bước, số tool call, phân phối latency) cho 100% request. Cách này rẻ hơn nhiều so với log.
+- Đưa log sampled ra cold storage (S3) với giá rẻ, chỉ index khi cần. Lý do là chi phí index ($1.70/1M event) cao hơn chi phí ingest.
+- Theo dõi lại chi phí bằng log_cost sau mỗi lần chỉnh policy.
 
 ## Bài 7 · Cut-validation gate
 
-1. 
-2. 
-3. 
-4. 
+1. Rẻ nhất là 100% Haiku, rẻ hơn baseline 94% ($0.00049 so với $0.00819). Nó vẫn bị loại vì eval chỉ đạt 0.818, dưới mức tối thiểu 0.90, và giảm 0.102 so với baseline, gấp 5 lần mức cho phép (0.02). Latency của Haiku còn tốt hơn baseline, nhưng gate không đổi chất lượng lấy tiền. Kết quả này khớp với bài 1 và bài 3: Haiku giải quyết được ít ticket hơn, nên chi phí thật bị đẩy sang khâu người xử lý.
+2. Scale-to-zero: trong 20 mẫu có 2 request (10%) gặp cold start, TTFT 8.9–9.3 giây. Vì vậy p95 TTFT = 8900 ms, gấp hơn 11 lần SLO 800 ms. Các cách giữ phần lớn khoản tiết kiệm (17%):
+- Giữ 1 replica ấm (min replicas = 1) thay vì về 0 vào ban đêm. Chỉ tốn thêm một instance nhỏ nhưng loại bỏ hoàn toàn cold start.
+- Fallback sang API (Sonnet) trong lúc instance self-hosted đang khởi động. Request đầu tiên vẫn nhanh, sau đó chuyển dần sang self-hosted.
+- Pre-warm theo lịch, bật lại trước giờ traffic tăng vào buổi sáng, cộng thêm health-check định kỳ để instance không bị tắt.
+
+Sau khi áp dụng, chạy lại gate để xác nhận p95 TTFT dưới 800 ms và cost vẫn thấp hơn baseline.
+3. Vì sao gate fail khi cost không giảm: mục đích của "cut" là tiết kiệm tiền. Một thay đổi không giảm cost (trường hợp này còn tăng 11%) chỉ mang thêm rủi ro, độ phức tạp và rủi ro cấu hình, mà không đem lại lợi ích nào. Ứng viên order ID lên đầu vẫn giữ nguyên eval và latency nên sẽ lọt qua mọi kiểm tra chất lượng. Đây đúng là kiểu thay đổi "trông vô hại" nhưng âm thầm làm hoá đơn tăng, vì phải trả write premium 1.25 lần cho những cache không bao giờ được đọc (bài 4). Kiểm tra no_savings buộc mỗi lần cắt phải chứng minh được là có tiết kiệm.
+4. Đặt script ở đâu và ai được override:
+- Chạy trong CI cho mọi PR thay đổi cấu hình router, model, prompt template hay cache layout. Exit code 1 thì chặn merge.
+- Chạy lại trước khi deploy (pre-deploy gate) trên kết quả eval mới nhất, và định kỳ sau khi ship (canary hoặc so sánh hằng ngày) để phát hiện drift.
+- Quyền override nên giới hạn ở owner của SLO, ví dụ tech lead hoặc product owner của feature, kèm sự đồng ý của người chịu trách nhiệm FinOps. Mỗi lần override phải ghi lý do và có hạn chót xử lý. Không để người viết PR tự override.
+
+Lưu ý thêm: cascade 0.6 PASS nhưng sát biên ở cả eval (0.905 so với ngưỡng 0.90) và p95 latency (3900 so với ngưỡng 4000 ms). Đây là lý do nên cân nhắc ngưỡng 0.7 như bạn đã nêu ở bài 3.

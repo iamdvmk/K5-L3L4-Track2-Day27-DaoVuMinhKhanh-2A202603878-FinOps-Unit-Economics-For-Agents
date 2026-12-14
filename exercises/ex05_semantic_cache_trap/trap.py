@@ -53,6 +53,10 @@ def load_pairs(path=None) -> list[dict]:
 def score_pairs(pairs, embed_fn=embed):
     """Với mỗi cặp, trả về dict gồm mọi key cũ + "similarity" = cosine(embed(cached), embed(incoming))."""
     # TODO 1
+    return [
+        {**p, "similarity": cosine(embed_fn(p["cached"]), embed_fn(p["incoming"]))}
+        for p in pairs
+    ]
     raise NotImplementedError("TODO 1: score_pairs")
 
 
@@ -65,12 +69,31 @@ def evaluate_threshold(scored, threshold, guard=None):
         hit_rate = hits / số cặp, false_hit_rate = false_hits / hits (0.0 nếu không có hit)
     """
     # TODO 2
+    hits = true_hits = false_hits = 0
+    for s in scored:
+        is_hit = s["similarity"] >= threshold and (guard is None or guard(s["cached"], s["incoming"]))
+        if not is_hit:
+            continue
+        hits += 1
+        if s["same_answer"]:
+            true_hits += 1
+        else:
+            false_hits += 1
+    return {
+        "threshold": threshold,
+        "hits": hits,
+        "true_hits": true_hits,
+        "false_hits": false_hits,
+        "hit_rate": hits / len(scored) if scored else 0.0,
+        "false_hit_rate": false_hits / hits if hits else 0.0,
+    }
     raise NotImplementedError("TODO 2: evaluate_threshold")
 
 
 def sweep(scored, thresholds, guard=None):
     """evaluate_threshold cho từng ngưỡng, giữ nguyên thứ tự."""
     # TODO 3
+    return [evaluate_threshold(scored, th, guard) for th in thresholds]
     raise NotImplementedError("TODO 3: sweep")
 
 
@@ -82,12 +105,15 @@ def extract_entities(text: str) -> frozenset[str]:
     Gợi ý regex: r"#?\\w*\\d[\\w-]*"
     """
     # TODO 4
+    matches = re.findall(r"#?\w*\d[\w-]*", text)
+    return frozenset(m.lstrip("#").upper() for m in matches)
     raise NotImplementedError("TODO 4: extract_entities")
 
 
 def entity_guard(cached: str, incoming: str) -> bool:
     """Chỉ cho phép dùng cache khi hai câu có CÙNG tập entity."""
     # TODO 5
+    return extract_entities(cached) == extract_entities(incoming)
     raise NotImplementedError("TODO 5: entity_guard")
 
 
