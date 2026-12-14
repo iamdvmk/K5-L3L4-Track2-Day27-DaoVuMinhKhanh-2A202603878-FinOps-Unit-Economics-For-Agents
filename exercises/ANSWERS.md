@@ -43,7 +43,7 @@ Vậy chỉ cần escalation hơn khoảng $0.085 là Haiku sẽ thua Sonnet v�
 ## Bài 4 · Prompt caching
 
 1. Hit rate hoà vốn với TTL 5 phút là 20.8% còn TTL 1 giờ là 51.3%. TTL 1h có write premium gấp 2.0 lần giá input (so với 1.25 lần của TTL 5 phút), nên cần hit nhiều hơn mới có lời. Chỉ nên trả thêm cho TTL 1h khi traffic thưa: các request dùng chung prefix cách nhau hơn 5 phút nhưng dưới 1 giờ (ví dụ ban đêm, tenant nhỏ, batch job chạy rải rác). Khi đó TTL 5 phút hết hạn liên tục, hit rate thấp. Điều kiện cụ thể: hit rate thực đo được với TTL 1h phải vượt 51.3%, và chi phí kỳ vọng phải thấp hơn so với TTL 5m, tức là h₁·0.05 + (1−h₁)·2.0 < h₅·0.05 + (1−h₅)·1.25.
-2. "Order ID lên đầu" làm hit rate gần về 0 là vì prefix cache chỉ khớp được từ đầu prompt. Khi order ID nằm đầu, mỗi đơn hàng tạo ra một prefix khác nhau, nên cache key khác nhau, dù 8,000 token system/policy/tools phía sau giống hệt. Mọi đơn mới đều là miss, và mỗi miss vẫn ghi cache với giá 1.25 lần input. Bạn trả premium cho những bản ghi không bao giờ được đọc lại. Trong mô phỏng chỉ có 2 hit, đến từ A1 và B2 bị lặp lại. Với traffic thật, order ID hiếm khi lặp lại trong 5 phút, nên chi phí phần prefix gần bằng 1.25 lần so với không cache.
+2. "Order ID lên đầu" làm hit rate gần về 0 là vì prefix cache chỉ khớp được từ đầu prompt. Khi order ID nằm đầu, mỗi đơn hàng tạo ra một prefix khác nhau, nên cache key khác nhau, dù 8,000 token system/policy/tools phía sau giống hệt. Mọi đơn mới đều là miss, và mỗi miss vẫn ghi cache với giá 1.25 lần input. Hệ thống trả premium cho những bản ghi không bao giờ được đọc lại. Trong mô phỏng chỉ có 2 hit, đến từ A1 và B2 bị lặp lại. Với traffic thật, order ID hiếm khi lặp lại trong 5 phút, nên chi phí phần prefix gần bằng 1.25 lần so với không cache.
 3. Tỉ trọng output sau khi cache: output = 500 × $10/MTok = $0.005, chiếm khoảng 50% của $0.01004 (trước khi cache chỉ khoảng 23%). Phần prefix còn $0.00464, nhưng trong đó $0.004 đến từ 20% miss (ghi 1.25 lần) và chỉ $0.00064 đến từ 80% hit. Các đòn bẩy tiếp theo:
 - Giảm output token: đặt max_tokens, yêu cầu câu trả lời ngắn gọn hoặc dùng định dạng có cấu trúc.
 - Tăng hit rate để bớt số lần ghi cache.
@@ -56,7 +56,7 @@ Vậy chỉ cần escalation hơn khoảng $0.085 là Haiku sẽ thua Sonnet v�
 1. Ở ngưỡng 0.85, false-hit rate là 88%: có 8 hit nhưng 7 hit trả sai đáp án, chỉ 1 hit đúng ("giao hàng chủ nhật"). Hậu quả cho khách hàng:
 - Nhận trạng thái của đơn hàng khác, hoặc nhận nhầm thông tin hoàn tiền.
 - Được báo mã SALE20 còn dùng được trong khi thực tế không dùng được.
-- Nghiêm trọng nhất là khi agent hỏi theo số điện thoại mà nhận về đơn hàng của một số điện thoại khác, tức là lộ dữ liệu cá nhân của người khác.
+- Nghiêm trọng nhất là khi khách hàng hỏi theo số điện thoại mà nhận về đơn hàng của một số điện thoại khác, tức là lộ dữ liệu cá nhân của người khác.
 -> Sai theo kiểu này còn tệ hơn không trả lời, vì câu trả lời trông rất tự tin.
 2. Tăng lên 0.95 thì false hit về 0, nhưng hit đúng cũng về 0 (0 hit), nên cache trở nên vô dụng. Nguyên nhân gốc là điểm của hai nhóm chồng lên nhau: near-miss nằm trong khoảng 0.83–0.93, paraphrase nằm trong khoảng 0.51–0.92. Near-miss chỉ khác 1–2 ký tự nên luôn có điểm rất cao. Vì vậy không có ngưỡng nào tách được hai nhóm. Bài toán cần thêm một tín hiệu khác ngoài similarity, ví dụ entity guard.
 3. Entity guard chỉ bắt được khác biệt nằm ở các từ có chữ số. Nó bỏ sót:
@@ -100,4 +100,4 @@ Sau khi áp dụng, chạy lại gate để xác nhận p95 TTFT dưới 800 ms 
 - Chạy lại trước khi deploy (pre-deploy gate) trên kết quả eval mới nhất, và định kỳ sau khi ship (canary hoặc so sánh hằng ngày) để phát hiện drift.
 - Quyền override nên giới hạn ở owner của SLO, ví dụ tech lead hoặc product owner của feature, kèm sự đồng ý của người chịu trách nhiệm FinOps. Mỗi lần override phải ghi lý do và có hạn chót xử lý. Không để người viết PR tự override.
 
-Lưu ý thêm: cascade 0.6 PASS nhưng sát biên ở cả eval (0.905 so với ngưỡng 0.90) và p95 latency (3900 so với ngưỡng 4000 ms). Đây là lý do nên cân nhắc ngưỡng 0.7 như bạn đã nêu ở bài 3.
+Lưu ý thêm: cascade 0.6 PASS nhưng sát biên ở cả eval (0.905 so với ngưỡng 0.90) và p95 latency (3900 so với ngưỡng 4000 ms). Đây là lý do nên cân nhắc ngưỡng 0.7 như đã nêu ở bài 3.
