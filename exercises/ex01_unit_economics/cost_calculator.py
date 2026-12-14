@@ -58,6 +58,12 @@ def rates_for(model: str, prompt_tokens: int) -> tuple[float, float]:
       thì dùng giá long-context cho cả input và output.
     """
     # TODO 1
+    if model not in PRICES:
+        raise ValueError(f"Unknown model: {model}")
+    lc = LONG_CONTEXT.get(model)
+    if lc and prompt_tokens > lc["threshold"]:
+        return lc["input"], lc["output"]
+    return PRICES[model]["input"], PRICES[model]["output"]
     raise NotImplementedError("TODO 1: rates_for")
 
 
@@ -73,12 +79,22 @@ def request_cost(model: str, usage: Usage, ttl: str = "5m", batch: bool = False)
     Gợi ý: lấy giá bằng rates_for(model, usage.prompt_tokens).
     """
     # TODO 2
+    pin, pout = rates_for(model, usage.prompt_tokens)
+    cost = (
+        usage.uncached_input * pin
+        + usage.cache_write * pin * CACHE_WRITE_MULT[ttl]
+        + usage.cache_read * pin * CACHE_READ_MULT[model]
+        + (usage.output + usage.reasoning) * pout
+    ) / MTOK
+    return cost * BATCH_DISCOUNT if batch else cost
     raise NotImplementedError("TODO 2: request_cost")
 
 
 def ticket_cost(ticket: Ticket) -> float:
     """Tổng cost của một ticket = mọi model call + tool cost + human escalation cost."""
     # TODO 3
+    model_cost = sum(request_cost(model, usage) for model, usage in ticket.calls)
+    return model_cost + ticket.tool_cost_usd + ticket.human_escalation_cost_usd
     raise NotImplementedError("TODO 3: ticket_cost")
 
 
@@ -88,6 +104,10 @@ def cost_per_resolved_ticket(tickets: list[Ticket]) -> float:
     Không có ticket nào resolved -> trả về float("inf").
     """
     # TODO 4
+    resolved = sum(1 for t in tickets if t.resolved_by_agent)
+    if resolved == 0:
+        return float("inf")
+    return sum(ticket_cost(t) for t in tickets) / resolved
     raise NotImplementedError("TODO 4: cost_per_resolved_ticket")
 
 
